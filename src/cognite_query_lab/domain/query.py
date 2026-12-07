@@ -9,6 +9,10 @@ from cognite_query_lab.domain.references import PropertyPath, SourceReference, V
 Direction = Literal["outwards", "inwards"]
 ChainTo = Literal["source", "destination"]
 
+DEFAULT_LIMIT = 100
+MAX_LIMIT = 10_000
+DEFAULT_NODE_DIRECTION: Direction = "inwards"
+
 
 class Sort(DomainModel):
     property: PropertyPath
@@ -28,6 +32,10 @@ class NodeExpression(DomainModel):
     direction: Direction | None = None
     chain_to: ChainTo | None = None
 
+    @property
+    def effective_direction(self) -> Direction:
+        return self.direction or DEFAULT_NODE_DIRECTION
+
 
 class EdgeExpression(DomainModel):
     from_: str | None = Field(default=None, alias="from")
@@ -40,17 +48,22 @@ class EdgeExpression(DomainModel):
     chain_to: ChainTo | None = None
 
 
-class NodeResultSet(DomainModel):
+class ResultSet(DomainModel):
+    sort: list[Sort] | None = None
+    limit: int | None = None
+
+    @property
+    def effective_limit(self) -> int:
+        return DEFAULT_LIMIT if self.limit is None else self.limit
+
+
+class NodeResultSet(ResultSet):
     nodes: NodeExpression
-    sort: list[Sort] | None = None
-    limit: int | None = None
 
 
-class EdgeResultSet(DomainModel):
+class EdgeResultSet(ResultSet):
     edges: EdgeExpression
-    sort: list[Sort] | None = None
     post_sort: list[Sort] | None = None
-    limit: int | None = None
 
 
 def _result_set_kind(value: object) -> str | None:
