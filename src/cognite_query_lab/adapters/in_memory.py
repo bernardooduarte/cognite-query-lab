@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 
 from pydantic import JsonValue
 
+from cognite_query_lab.adapters.unsupported import UnsupportedQueryError
 from cognite_query_lab.domain.filters import (
     AndFilter,
     EqualsFilter,
@@ -74,13 +75,6 @@ class Graph:
     nodes: Sequence[StoredNode]
     edges: Sequence[StoredEdge]
     views: Mapping[ViewId, ContainerId]
-
-
-class UnsupportedQueryError(Exception):
-    def __init__(self, paths: list[JsonPath]) -> None:
-        listed = ", ".join(".".join(str(part) for part in path) for path in paths)
-        super().__init__(f"not simulated by the in-memory adapter: {listed}")
-        self.paths = paths
 
 
 def encode_cursor(offset: int) -> str:

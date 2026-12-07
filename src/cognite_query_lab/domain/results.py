@@ -12,9 +12,10 @@ class NodeInstance(DomainModel):
     instance_type: Literal["node"]
     space: str
     external_id: str
-    version: int
-    created_time: int
-    last_updated_time: int
+    version: int | None = None
+    created_time: int | None = None
+    last_updated_time: int | None = None
+    deleted_time: int | None = None
     type: InstanceId | None = None
     properties: PropertyValues | None = None
 
@@ -23,9 +24,10 @@ class EdgeInstance(DomainModel):
     instance_type: Literal["edge"]
     space: str
     external_id: str
-    version: int
-    created_time: int
-    last_updated_time: int
+    version: int | None = None
+    created_time: int | None = None
+    last_updated_time: int | None = None
+    deleted_time: int | None = None
     type: InstanceId
     start_node: InstanceId
     end_node: InstanceId

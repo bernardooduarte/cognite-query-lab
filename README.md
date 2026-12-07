@@ -11,8 +11,8 @@ The same query is followed through three layers:
 
 ## Status
 
-The query model, the validator and an in-memory adapter are in place. Adapters for `cognite-sdk`
-and `industrial-model` come next.
+The query model, the validator, an in-memory adapter and adapters for `cognite-sdk` and
+`industrial-model` are in place. Contract tests across adapters come next.
 
 ## Layout
 
@@ -80,14 +80,68 @@ Not modelled at all:
 - how `limit` limits when to start a recursive traversal
 - instance versions and timestamps; every instance reports version 1 and a fixed time
 
-Two details of the response are not confirmed by the API reference and should be checked against
-a real project: the key format of the second level of `properties` (`"Pump/v1"` here) and whether
-`nextCursor` covers result sets that are not selected.
+The API reference does not state the key format of the second level of `properties`. `cognite-sdk`
+parses `"Pump/v1"` into `ViewId("equipment", "Pump", "v1")`, which is the format used here. Whether
+`nextCursor` covers result sets that are not selected is still unconfirmed.
+
+## cognite-sdk adapter
+
+`adapters/cognite_sdk.py` builds `Query`, `NodeResultSetExpression`, `EdgeResultSetExpression`,
+`Select`, `SourceSelector`, `InstanceSort` and the classes in `cognite.client.data_classes.filters`
+explicitly, then calls `client.data_modeling.instances.query`. `Query.load` exists and is used in
+the tests as a reference for the translation.
+
+Node result sets always get an explicit `direction`. The SDK constructor defaults to `outwards` and
+always sends it, while the API defaults to `inwards` when the field is missing, so leaving it to the
+SDK would reverse direct relation traversals that do not set a direction.
+
+Node and edge payloads are mapped back with `dump(camel_case=True)`. The SDK reports an instance
+without selected properties as `"properties": {}`; the adapter drops the empty object.
+
+## industrial-model adapter
+
+`adapters/industrial_model.py` translates a narrower subset into `select(Model).where(...)` and runs
+it with `Engine.query` or `Engine.query_all_pages`. Read from the installed package (2.0.2):
+
+- a statement targets one view; the result set is named after the view external id and its filter
+  always starts with `hasData` on that view
+- there are no query parameters, so parameter references are resolved to literal values
+- the default limit is 1000, not the API default of 100; the adapter always sets the limit
+- `.desc()` sends `nullsFirst: true` and `.asc()` sends `nullsFirst: false`; an explicit
+  `nullsFirst` in the query is rejected
+- relations declared on the model become extra result sets: `through` for direct relations,
+  `through` with `inwards` for reverse ones, and a single-hop edge set for edge properties
+- `validation_mode` applies to the response, not the query: each item is validated into the model;
+  `raiseOnError` raises on the first item that does not fit and `ignoreOnError` drops it
+- `edge_id_factory` is only used by `upsert`, to build the id of each edge written for a relation
+- instance metadata (version, timestamps) is not kept on the models, so the adapter cannot return it
+
+Supported: a single node result set with a root `hasData` on one view that has a registered model,
+filters `equals`, `in`, `prefix`, `exists`, `range`, `containsAny`, `containsAll`, `and`, `or`,
+`not` on the root view or on `externalId` and `space`, `sort` without `nullsFirst`, `limit` and
+`cursors`. Anything else raises `UnsupportedQueryError`.
+
+The tests run the real `Engine` offline: a stub client answers `instances.query` and a
+`ViewMapperCache` supplies the view schema, so nothing reaches CDF.
 
 ## Configuration
 
-Everything runs against an in-memory fake by default. Copy `.env.example` to `.env` only when
-pointing the real adapters at a CDF project. `.env` is never committed.
+Everything runs against the in-memory adapter by default. `composition.build_query_port` switches
+to the `cognite-sdk` adapter when `USE_REAL_CDF` is `true`, `1` or `yes`, and fails fast when a
+setting is missing.
+
+| Variable | Used for |
+|---|---|
+| `COGNITE_PROJECT`, `COGNITE_BASE_URL` | `ClientConfig` |
+| `COGNITE_TOKEN_URL`, `COGNITE_CLIENT_ID`, `COGNITE_CLIENT_SECRET` | `OAuthClientCredentials` |
+| `COGNITE_SCOPES` | comma-separated scopes |
+| `COGNITE_DATA_MODEL_SPACE`, `_EXTERNAL_ID`, `_VERSION` | the `industrial-model` engine |
+
+Copy `.env.example` to `.env` and pass it explicitly; `.env` is never committed:
+
+```powershell
+uv run --env-file .env pytest
+```
 
 ## References
 

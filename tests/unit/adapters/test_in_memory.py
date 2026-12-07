@@ -3,8 +3,9 @@ from typing import Any
 
 import pytest
 
-from cognite_query_lab.adapters.in_memory import InMemoryInstanceQuery, UnsupportedQueryError
+from cognite_query_lab.adapters.in_memory import InMemoryInstanceQuery
 from cognite_query_lab.adapters.sample_graph import SAMPLE_GRAPH
+from cognite_query_lab.adapters.unsupported import UnsupportedQueryError
 from cognite_query_lab.domain.ports import InstanceQueryPort
 from cognite_query_lab.domain.query import Query
 from cognite_query_lab.domain.results import EdgeInstance, NodeInstance, QueryResult

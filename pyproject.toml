@@ -5,6 +5,8 @@ description = "Offline lab for the structure and validation rules of the Cognite
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "cognite-sdk>=8.27.0",
+    "industrial-model>=2.0.2",
     "pydantic>=2.14.4",
 ]
 
