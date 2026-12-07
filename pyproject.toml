@@ -6,8 +6,10 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "cognite-sdk>=8.27.0",
+    "fastapi>=0.165.2",
     "industrial-model>=2.0.2",
     "pydantic>=2.14.4",
+    "uvicorn>=0.56.0",
 ]
 
 [build-system]
@@ -41,6 +43,7 @@ markers = ["cdf: runs against a real CDF project; skipped unless USE_REAL_CDF is
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",

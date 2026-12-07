@@ -12,8 +12,7 @@ The same query is followed through three layers:
 ## Status
 
 The query model, the validator, an in-memory adapter, adapters for `cognite-sdk` and
-`industrial-model`, and contract tests across them are in place. An HTTP API that explains a query
-comes next.
+`industrial-model`, contract tests across them, and an HTTP API that explains a query are in place.
 
 ## Layout
 
@@ -22,7 +21,7 @@ src/cognite_query_lab/
   domain/        query models and validation rules, no I/O
   application/   use cases
   adapters/      in-memory, cognite-sdk and industrial-model implementations
-  api/           HTTP interface
+  api/           FastAPI app with POST /explain
 tests/
   unit/          one module at a time
   contract/      the same cases against every adapter
@@ -163,6 +162,34 @@ Nothing here writes to CDF; loading that data is a separate step.
 uv run pytest -m "not cdf"
 uv run --env-file .env pytest -m cdf
 ```
+
+## Explain API
+
+`POST /explain` takes the same JSON body as `POST /models/instances/query` and returns, without
+calling CDF:
+
+- `valid` and `issues`: the result of the local validation rules
+- `industrialModel`: Python code that builds the same query with `industrial-model`, the notes on
+  what differs from the raw query (renamed result set, inlined parameters, the added `hasData`),
+  or the JSON paths the library cannot express
+- `blocks`: a plain-English description of every result set, selection, parameter and cursor
+
+A body that does not parse as a query is rejected with 422.
+
+```powershell
+uv run uvicorn cognite_query_lab.api.app:app --reload
+```
+
+Swagger UI is served at `http://127.0.0.1:8000/docs`, with three request examples: a single-view
+query, the pump and valve traversal from the documentation, and a query with issues.
+
+The generated code is not a template. It is written from the `Statement` that the
+`industrial-model` adapter builds, and a test runs it and compares the resulting statement with
+the adapter's.
+
+The descriptions only say what the documentation states. The direction of a direct relation
+traversal is reported as `inwards` or `outwards`, because the documentation explains it with images
+only.
 
 ## Configuration
 

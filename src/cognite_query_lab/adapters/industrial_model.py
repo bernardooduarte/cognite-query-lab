@@ -140,14 +140,14 @@ class _Translator:
         return combine(*parts)
 
 
-class _Translation:
+class Translation:
     def __init__(self, name: str, view: ViewReference, statement: Statement[ViewInstance]) -> None:
         self.name = name
         self.view = view
         self.statement = statement
 
 
-def _translate(query: Query, models: ModelRegistry) -> _Translation:
+def translate(query: Query, models: ModelRegistry) -> Translation:
     names = list(query.with_)
     if not names:
         raise UnsupportedQueryError([("with",)])
@@ -216,11 +216,11 @@ def _translate(query: Query, models: ModelRegistry) -> _Translation:
     cursor = (query.cursors or {}).get(name)
     if cursor is not None:
         statement = statement.cursor(cursor)
-    return _Translation(name, view, statement)
+    return Translation(name, view, statement)
 
 
 def to_statement(query: Query, models: ModelRegistry) -> tuple[str, Statement[ViewInstance]]:
-    translation = _translate(query, models)
+    translation = translate(query, models)
     return translation.name, translation.statement
 
 
@@ -236,12 +236,12 @@ class IndustrialModelInstanceQuery:
         self._validation_mode = validation_mode
 
     def query(self, query: Query) -> QueryResult:
-        translation = _translate(query, self._models)
+        translation = translate(query, self._models)
         page = self._engine.query(translation.statement, validation_mode=self._validation_mode)
         return self._result(query, translation, page.data, page.next_cursor)
 
     def query_all_pages(self, query: Query) -> QueryResult:
-        translation = _translate(query, self._models)
+        translation = translate(query, self._models)
         data = self._engine.query_all_pages(
             translation.statement, validation_mode=self._validation_mode
         )
@@ -250,7 +250,7 @@ class IndustrialModelInstanceQuery:
     def _result(
         self,
         query: Query,
-        translation: _Translation,
+        translation: Translation,
         data: Sequence[ViewInstance],
         next_cursor: str | None,
     ) -> QueryResult:
