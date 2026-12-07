@@ -11,7 +11,8 @@ The same query is followed through three layers:
 
 ## Status
 
-Early setup. The package skeleton and tooling are in place; the query model and validator come next.
+The query model, the validator and an in-memory adapter are in place. Adapters for `cognite-sdk`
+and `industrial-model` come next.
 
 ## Layout
 
@@ -42,6 +43,46 @@ uv run ruff format --check .
 uv run mypy
 uv run pytest
 ```
+
+## In-memory adapter
+
+`adapters/in_memory.py` runs queries against a small graph in `adapters/sample_graph.py`:
+
+```
+pump42 --flows-to--> valve1 --flows-to--> valve3
+pump42 --flows-to--> valve2
+pump43 --flows-to--> valve4
+pump44
+```
+
+Property data is stored per container (`equipment/Pump`, `equipment/Valve`), and the views
+`Pump/v1` and `Valve/v1` map onto them, so `hasData` works with both views and containers.
+
+Simulated:
+
+- node result sets with `from` an edge set, `chainTo` and `filter`
+- edge result sets with `from`, `direction`, `maxDistance` (unbounded when unset), `chainTo` and `filter`
+- filters `equals`, `in`, `prefix`, `hasData`, `and`, `or`, `not`, with parameter references
+- `limit` per result set, applied before chaining
+- `select` with `sources` and `properties` (including `*`)
+- `cursors` and `nextCursor` per selected result set
+
+Anything else is rejected with `UnsupportedQueryError`, listing the JSON path of each part that is
+not simulated: `through`, `sort`, `postSort`, `nodeFilter`, `terminationFilter`, `limitEach`, the
+remaining filter operators, `select.sort`, `select.limit` and `includeTyping`.
+
+Not modelled at all:
+
+- the 408 Request Timeout returned by long-running queries
+- traversal cost and the nested-loop execution of graph queries
+- indexes: b-tree indexes for direct relations and cursorable indexes for sorted pagination
+- result order; the fake sorts by space and external id, the API gives no order without `sort`
+- how `limit` limits when to start a recursive traversal
+- instance versions and timestamps; every instance reports version 1 and a fixed time
+
+Two details of the response are not confirmed by the API reference and should be checked against
+a real project: the key format of the second level of `properties` (`"Pump/v1"` here) and whether
+`nextCursor` covers result sets that are not selected.
 
 ## Configuration
 

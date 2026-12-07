@@ -12,6 +12,8 @@ ChainTo = Literal["source", "destination"]
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 10_000
 DEFAULT_NODE_DIRECTION: Direction = "inwards"
+DEFAULT_EDGE_DIRECTION: Direction = "outwards"
+DEFAULT_CHAIN_TO: ChainTo = "destination"
 
 
 class Sort(DomainModel):
@@ -46,6 +48,10 @@ class EdgeExpression(DomainModel):
     direction: Direction | None = None
     limit_each: int | None = None
     chain_to: ChainTo | None = None
+
+    @property
+    def effective_direction(self) -> Direction:
+        return self.direction or DEFAULT_EDGE_DIRECTION
 
 
 class ResultSet(DomainModel):
