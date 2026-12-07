@@ -1,0 +1,34 @@
+{
+  "with": {
+    "sites": {
+      "nodes": {
+        "filter": {
+          "and": [
+            {"hasData": [{"type": "container", "space": "sites", "externalId": "Site"}]},
+            {"in": {"property": ["node", "externalId"], "values": ["site1", "site2", "site3"]}}
+          ]
+        }
+      }
+    },
+    "locations": {
+      "nodes": {
+        "from": "sites",
+        "direction": "outwards",
+        "through": {
+          "source": {"type": "view", "space": "sites", "externalId": "Site", "version": "v1"},
+          "identifier": "location"
+        }
+      }
+    }
+  },
+  "select": {
+    "locations": {
+      "sources": [
+        {
+          "source": {"type": "view", "space": "locations", "externalId": "Location", "version": "v1"},
+          "properties": ["*"]
+        }
+      ]
+    }
+  }
+}

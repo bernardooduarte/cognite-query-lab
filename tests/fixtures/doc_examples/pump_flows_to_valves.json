@@ -1,0 +1,40 @@
+{
+  "with": {
+    "pumps": {
+      "nodes": {
+        "filter": {
+          "equals": {
+            "property": ["node", "externalId"],
+            "value": {"parameter": "pumpExternalId"}
+          }
+        }
+      },
+      "limit": 1
+    },
+    "pump_flows_to_valves": {
+      "edges": {
+        "from": "pumps",
+        "maxDistance": 1,
+        "direction": "outwards",
+        "filter": {
+          "equals": {
+            "property": ["edge", "type"],
+            "value": {"space": "types", "externalId": "flows-to"}
+          }
+        }
+      }
+    },
+    "valves": {
+      "nodes": {
+        "from": "pump_flows_to_valves"
+      }
+    }
+  },
+  "parameters": {
+    "pumpExternalId": "pump42"
+  },
+  "select": {
+    "pumps": {},
+    "valves": {}
+  }
+}
