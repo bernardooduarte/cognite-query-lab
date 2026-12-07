@@ -1,0 +1,142 @@
+[
+  {
+    "id": "pumps-by-parameter",
+    "query": {
+      "with": {
+        "pumps": {
+          "nodes": {
+            "filter": {
+              "and": [
+                {"hasData": [{"type": "view", "space": "equipment", "externalId": "Pump", "version": "v1"}]},
+                {"equals": {"property": ["equipment", "Pump/v1", "manufacturer"], "value": {"parameter": "maker"}}}
+              ]
+            }
+          }
+        }
+      },
+      "select": {
+        "pumps": {
+          "sources": [
+            {
+              "source": {"type": "view", "space": "equipment", "externalId": "Pump", "version": "v1"},
+              "properties": ["manufacturer"]
+            }
+          ]
+        }
+      },
+      "parameters": {"maker": "Acme"}
+    },
+    "expect": {"pumps": ["pump42", "pump43"]},
+    "expectProperties": {
+      "pumps": {
+        "pump42": {"equipment": {"Pump/v1": {"manufacturer": "Acme"}}},
+        "pump43": {"equipment": {"Pump/v1": {"manufacturer": "Acme"}}}
+      }
+    }
+  },
+  {
+    "id": "valves-with-or-and-not",
+    "query": {
+      "with": {
+        "valves": {
+          "nodes": {
+            "filter": {
+              "and": [
+                {"hasData": [{"type": "view", "space": "equipment", "externalId": "Valve", "version": "v1"}]},
+                {"prefix": {"property": ["node", "externalId"], "value": "valve"}},
+                {
+                  "or": [
+                    {"equals": {"property": ["equipment", "Valve/v1", "status"], "value": "closed"}},
+                    {"in": {"property": ["equipment", "Valve/v1", "sizeInches"], "values": [2, 6]}}
+                  ]
+                },
+                {"not": {"equals": {"property": ["node", "externalId"], "value": "valve4"}}}
+              ]
+            }
+          }
+        }
+      },
+      "select": {"valves": {}}
+    },
+    "expect": {"valves": ["valve2", "valve3"]}
+  },
+  {
+    "id": "one-hop-downstream",
+    "query": {
+      "with": {
+        "pump": {
+          "nodes": {"filter": {"equals": {"property": ["node", "externalId"], "value": "pump42"}}}
+        },
+        "flows": {
+          "edges": {
+            "from": "pump",
+            "maxDistance": 1,
+            "direction": "outwards",
+            "filter": {"equals": {"property": ["edge", "type"], "value": {"space": "types", "externalId": "flows-to"}}}
+          }
+        },
+        "valves": {"nodes": {"from": "flows"}}
+      },
+      "select": {"flows": {}, "valves": {}}
+    },
+    "expect": {
+      "flows": ["pump42-flows-to-valve1", "pump42-flows-to-valve2"],
+      "valves": ["valve1", "valve2"]
+    }
+  },
+  {
+    "id": "downstream-traversal",
+    "query": {
+      "with": {
+        "pump": {
+          "nodes": {"filter": {"equals": {"property": ["node", "externalId"], "value": "pump42"}}}
+        },
+        "flows": {"edges": {"from": "pump", "direction": "outwards"}},
+        "valves": {"nodes": {"from": "flows"}}
+      },
+      "select": {"flows": {}, "valves": {}}
+    },
+    "expect": {
+      "flows": ["pump42-flows-to-valve1", "pump42-flows-to-valve2", "valve1-flows-to-valve3"],
+      "valves": ["valve1", "valve2", "valve3"]
+    }
+  },
+  {
+    "id": "upstream-chains-to-start-nodes",
+    "query": {
+      "with": {
+        "valve": {
+          "nodes": {"filter": {"equals": {"property": ["node", "externalId"], "value": "valve3"}}}
+        },
+        "flows": {"edges": {"from": "valve", "direction": "inwards", "maxDistance": 2}},
+        "upstream": {"nodes": {"from": "flows", "chainTo": "destination"}}
+      },
+      "select": {"flows": {}, "upstream": {}}
+    },
+    "expect": {
+      "flows": ["pump42-flows-to-valve1", "valve1-flows-to-valve3"],
+      "upstream": ["pump42", "valve1"]
+    }
+  },
+  {
+    "id": "edges-by-type",
+    "query": {
+      "with": {
+        "flows": {
+          "edges": {
+            "filter": {"equals": {"property": ["edge", "type"], "value": {"space": "types", "externalId": "flows-to"}}}
+          }
+        }
+      },
+      "select": {"flows": {}}
+    },
+    "expect": {
+      "flows": [
+        "pump42-flows-to-valve1",
+        "pump42-flows-to-valve2",
+        "pump43-flows-to-valve4",
+        "valve1-flows-to-valve3"
+      ]
+    }
+  }
+]

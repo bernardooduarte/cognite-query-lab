@@ -178,6 +178,19 @@ def test_translates_every_filter_operator(body: dict[str, Any]) -> None:
     assert to_sdk_filter(filter_adapter.validate_python(body)).dump() == body
 
 
+def test_sdk_sends_null_cursors_for_selected_result_sets_when_none_are_given() -> None:
+    body = {
+        "with": {"pumps": {"nodes": {}}, "valves": {"nodes": {}}},
+        "select": {"pumps": {}},
+    }
+
+    first_page = to_sdk_query(Query.model_validate(body)).dump()
+    next_page = to_sdk_query(Query.model_validate({**body, "cursors": {"pumps": "p2"}})).dump()
+
+    assert first_page["cursors"] == {"pumps": None}
+    assert next_page["cursors"] == {"pumps": "p2"}
+
+
 def test_translates_select_sources_sort_and_limit() -> None:
     select = {
         "sources": [{"source": PUMP_VIEW, "properties": ["manufacturer"]}],

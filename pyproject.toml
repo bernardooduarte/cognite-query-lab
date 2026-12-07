@@ -25,6 +25,8 @@ select = ["E", "W", "F", "I", "N", "UP", "B", "SIM", "RUF"]
 python_version = "3.11"
 strict = true
 files = ["src", "tests"]
+mypy_path = "src"
+explicit_package_bases = true
 plugins = ["pydantic.mypy"]
 
 [tool.pydantic-mypy]
@@ -35,6 +37,7 @@ warn_required_dynamic_aliases = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
+markers = ["cdf: runs against a real CDF project; skipped unless USE_REAL_CDF is enabled"]
 
 [dependency-groups]
 dev = [

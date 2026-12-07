@@ -11,8 +11,9 @@ The same query is followed through three layers:
 
 ## Status
 
-The query model, the validator, an in-memory adapter and adapters for `cognite-sdk` and
-`industrial-model` are in place. Contract tests across adapters come next.
+The query model, the validator, an in-memory adapter, adapters for `cognite-sdk` and
+`industrial-model`, and contract tests across them are in place. An HTTP API that explains a query
+comes next.
 
 ## Layout
 
@@ -23,6 +24,9 @@ src/cognite_query_lab/
   adapters/      in-memory, cognite-sdk and industrial-model implementations
   api/           HTTP interface
 tests/
+  unit/          one module at a time
+  contract/      the same cases against every adapter
+  fixtures/      documentation examples and contract cases
 ```
 
 `domain` must not import from `adapters` or `api`. Outside systems are reached through a port.
@@ -123,6 +127,42 @@ filters `equals`, `in`, `prefix`, `exists`, `range`, `containsAny`, `containsAll
 
 The tests run the real `Engine` offline: a stub client answers `instances.query` and a
 `ViewMapperCache` supplies the view schema, so nothing reaches CDF.
+
+## Contract tests
+
+`tests/fixtures/contract_cases.json` holds queries over the sample graph and the external ids each
+selected result set must return. `tests/contract` runs every case against every adapter. An adapter
+must either return exactly the expected instances or raise `UnsupportedQueryError` for the cases it
+is declared to refuse; a wrong answer and an unexpected refusal both fail.
+
+| Adapter | Backend | Refuses |
+|---|---|---|
+| `in-memory` | the sample graph | nothing |
+| `cognite-sdk` | a fake endpoint over the sample graph | nothing |
+| `industrial-model` | a fake endpoint over the sample graph | multiple result sets, edge result sets |
+| `cdf-cognite-sdk` | a real CDF project | nothing |
+| `cdf-industrial-model` | a real CDF project | multiple result sets, edge result sets |
+
+The fake endpoint receives what the library would put on the wire: `query.dump(camel_case=True)`,
+passed through JSON, the same body `instances.query` posts. It answers with `items` and
+`nextCursor`, which are loaded with `QueryResult.load` the way the SDK loads a real response. So the
+offline runs cover the full translation in both directions, not only the in-memory engine.
+
+The API reference types each value of `cursors` as a string and does not mention `null`. The SDK
+still sends `null` for every selected result set when no cursor is given (`dict.fromkeys(select)`
+in `Query`). The query model follows the reference, so the fake endpoint drops null cursors before
+parsing the body.
+
+The `cdf` tests are skipped unless `USE_REAL_CDF` is enabled. They expect the sample graph to exist
+in the project: the `Pump` and `Valve` containers and `v1` views in the `equipment` space, the nodes
+and `types/flows-to` edges from `adapters/sample_graph.py`, and no other instances with data in
+those containers.
+Nothing here writes to CDF; loading that data is a separate step.
+
+```powershell
+uv run pytest -m "not cdf"
+uv run --env-file .env pytest -m cdf
+```
 
 ## Configuration
 
