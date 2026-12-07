@@ -1,55 +1,83 @@
 # cognite-query-lab
 
 A study lab for the Cognite Data Modeling query endpoint (`POST /models/instances/query`).
-I use it to learn how a query is structured and which validation rules apply, without needing a CDF project.
+I use it to learn how a query is structured and which rules apply, without needing a CDF project.
 
 The same query is followed through three layers:
 
-1. The raw REST body
+1. the raw REST body
 2. `cognite-sdk` (`client.data_modeling.instances.query`)
 3. `industrial-model`
 
-## Status
+It contains a typed model of the query body, a validator, three adapters that run queries
+(in memory, through `cognite-sdk`, through `industrial-model`), contract tests that hold them to the
+same answers, and an HTTP API that explains a query.
 
-The query model, the validator, an in-memory adapter, adapters for `cognite-sdk` and
-`industrial-model`, contract tests across them, and an HTTP API that explains a query are in place.
+## Quick start
+
+Requires [uv](https://docs.astral.sh/uv/). Python 3.12 is pinned in `.python-version`; the package
+supports 3.11+.
+
+```powershell
+uv sync
+uv run pytest
+uv run uvicorn cognite_query_lab.api.app:app --reload
+```
+
+Then open `http://127.0.0.1:8000/docs` and try the examples of `POST /explain`.
+
+## Study trail
+
+[`docs/`](docs/README.md) walks through the layers in order:
+
+1. [The REST body](docs/01-rest-query.md)
+2. [cognite-sdk](docs/02-cognite-sdk.md)
+3. [industrial-model](docs/03-industrial-model.md)
+4. [Checklist](docs/04-checklist.md)
 
 ## Layout
 
 ```
 src/cognite_query_lab/
-  domain/        query models and validation rules, no I/O
-  application/   use cases
+  domain/        query model, validation rules, explanations, ports; no I/O
+  application/   use cases: execute a query, explain a query
   adapters/      in-memory, cognite-sdk and industrial-model implementations
   api/           FastAPI app with POST /explain
+  composition.py picks the adapters from the environment
 tests/
   unit/          one module at a time
   contract/      the same cases against every adapter
   fixtures/      documentation examples and contract cases
+docs/            the study trail
 ```
 
-`domain` must not import from `adapters` or `api`. Outside systems are reached through a port.
+`domain` does not import from `adapters` or `api`. Outside systems are reached through two ports:
+`InstanceQueryPort` runs a query and `QueryCodeRenderer` prints equivalent code.
 
-## Setup
+## Explain API
 
-Requires [uv](https://docs.astral.sh/uv/). Python 3.12 is pinned in `.python-version`; the package supports 3.11+.
+`POST /explain` takes the same JSON body as `POST /models/instances/query` and returns, without
+calling CDF:
 
-```powershell
-uv sync
-```
+- `valid` and `issues`: the result of the validation rules, each with a JSON path
+- `industrialModel`: Python code that builds the same query with `industrial-model`, notes on what
+  differs from the raw query (renamed result set, inlined parameters, the added `hasData`), or the
+  JSON paths the library cannot express
+- `blocks`: a plain-English description of every result set, selection, parameter and cursor
 
-## Checks
+A body that does not parse as a query is rejected with 422. Swagger UI has three request examples:
+a single-view query, the pump and valve traversal from the documentation, and a query with issues.
+A test checks that each example behaves as its description says.
 
-```powershell
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy
-uv run pytest
-```
+The generated code is not a template. It is written from the `Statement` that the
+`industrial-model` adapter builds, and a test runs it and compares the resulting statement with the
+adapter's.
 
-## In-memory adapter
+## Adapters
 
-`adapters/in_memory.py` runs queries against a small graph in `adapters/sample_graph.py`:
+### In memory
+
+`adapters/in_memory.py` runs queries against the graph in `adapters/sample_graph.py`:
 
 ```
 pump42 --flows-to--> valve1 --flows-to--> valve3
@@ -64,15 +92,16 @@ Property data is stored per container (`equipment/Pump`, `equipment/Valve`), and
 Simulated:
 
 - node result sets with `from` an edge set, `chainTo` and `filter`
-- edge result sets with `from`, `direction`, `maxDistance` (unbounded when unset), `chainTo` and `filter`
+- edge result sets with `from`, `direction`, `maxDistance` (unlimited when unset), `chainTo` and
+  `filter`
 - filters `equals`, `in`, `prefix`, `hasData`, `and`, `or`, `not`, with parameter references
 - `limit` per result set, applied before chaining
 - `select` with `sources` and `properties` (including `*`)
 - `cursors` and `nextCursor` per selected result set
 
-Anything else is rejected with `UnsupportedQueryError`, listing the JSON path of each part that is
-not simulated: `through`, `sort`, `postSort`, `nodeFilter`, `terminationFilter`, `limitEach`, the
-remaining filter operators, `select.sort`, `select.limit` and `includeTyping`.
+Anything else raises `UnsupportedQueryError` with the JSON path of each part that is not simulated:
+`through`, `sort`, `postSort`, `nodeFilter`, `terminationFilter`, `limitEach`, the remaining filter
+operators, `select.sort`, `select.limit` and `includeTyping`.
 
 Not modelled at all:
 
@@ -83,49 +112,21 @@ Not modelled at all:
 - how `limit` limits when to start a recursive traversal
 - instance versions and timestamps; every instance reports version 1 and a fixed time
 
-The API reference does not state the key format of the second level of `properties`. `cognite-sdk`
-parses `"Pump/v1"` into `ViewId("equipment", "Pump", "v1")`, which is the format used here. Whether
-`nextCursor` covers result sets that are not selected is still unconfirmed.
+### cognite-sdk
 
-## cognite-sdk adapter
+`adapters/cognite_sdk.py` builds the SDK objects explicitly and calls
+`client.data_modeling.instances.query`. Node result sets always get an explicit `direction`, because
+the SDK constructor defaults to `outwards` while the API defaults to `inwards`. Details in
+[docs/02-cognite-sdk.md](docs/02-cognite-sdk.md).
 
-`adapters/cognite_sdk.py` builds `Query`, `NodeResultSetExpression`, `EdgeResultSetExpression`,
-`Select`, `SourceSelector`, `InstanceSort` and the classes in `cognite.client.data_classes.filters`
-explicitly, then calls `client.data_modeling.instances.query`. `Query.load` exists and is used in
-the tests as a reference for the translation.
+### industrial-model
 
-Node result sets always get an explicit `direction`. The SDK constructor defaults to `outwards` and
-always sends it, while the API defaults to `inwards` when the field is missing, so leaving it to the
-SDK would reverse direct relation traversals that do not set a direction.
-
-Node and edge payloads are mapped back with `dump(camel_case=True)`. The SDK reports an instance
-without selected properties as `"properties": {}`; the adapter drops the empty object.
-
-## industrial-model adapter
-
-`adapters/industrial_model.py` translates a narrower subset into `select(Model).where(...)` and runs
-it with `Engine.query` or `Engine.query_all_pages`. Read from the installed package (2.0.2):
-
-- a statement targets one view; the result set is named after the view external id and its filter
-  always starts with `hasData` on that view
-- there are no query parameters, so parameter references are resolved to literal values
-- the default limit is 1000, not the API default of 100; the adapter always sets the limit
-- `.desc()` sends `nullsFirst: true` and `.asc()` sends `nullsFirst: false`; an explicit
-  `nullsFirst` in the query is rejected
-- relations declared on the model become extra result sets: `through` for direct relations,
-  `through` with `inwards` for reverse ones, and a single-hop edge set for edge properties
-- `validation_mode` applies to the response, not the query: each item is validated into the model;
-  `raiseOnError` raises on the first item that does not fit and `ignoreOnError` drops it
-- `edge_id_factory` is only used by `upsert`, to build the id of each edge written for a relation
-- instance metadata (version, timestamps) is not kept on the models, so the adapter cannot return it
-
-Supported: a single node result set with a root `hasData` on one view that has a registered model,
-filters `equals`, `in`, `prefix`, `exists`, `range`, `containsAny`, `containsAll`, `and`, `or`,
-`not` on the root view or on `externalId` and `space`, `sort` without `nullsFirst`, `limit` and
-`cursors`. Anything else raises `UnsupportedQueryError`.
-
-The tests run the real `Engine` offline: a stub client answers `instances.query` and a
-`ViewMapperCache` supplies the view schema, so nothing reaches CDF.
+`adapters/industrial_model.py` translates a single-view subset into `select(Model).where(...)` and
+runs it with `Engine.query` or `Engine.query_all_pages`. Supported: one node result set with a root
+`hasData` on a view that has a model in `adapters/equipment_models.py`; filters `equals`, `in`,
+`prefix`, `exists`, `range`, `containsAny`, `containsAll`, `and`, `or`, `not`; `sort` without
+`nullsFirst`; `limit`; `cursors`. Anything else raises `UnsupportedQueryError`. Details in
+[docs/03-industrial-model.md](docs/03-industrial-model.md).
 
 ## Contract tests
 
@@ -142,60 +143,20 @@ is declared to refuse; a wrong answer and an unexpected refusal both fail.
 | `cdf-cognite-sdk` | a real CDF project | nothing |
 | `cdf-industrial-model` | a real CDF project | multiple result sets, edge result sets |
 
-The fake endpoint receives what the library would put on the wire: `query.dump(camel_case=True)`,
-passed through JSON, the same body `instances.query` posts. It answers with `items` and
-`nextCursor`, which are loaded with `QueryResult.load` the way the SDK loads a real response. So the
-offline runs cover the full translation in both directions, not only the in-memory engine.
-
-The API reference types each value of `cursors` as a string and does not mention `null`. The SDK
-still sends `null` for every selected result set when no cursor is given (`dict.fromkeys(select)`
-in `Query`). The query model follows the reference, so the fake endpoint drops null cursors before
-parsing the body.
+The fake endpoint receives what the SDK puts on the wire, `query.dump(camel_case=True)` passed
+through JSON, and its answer is loaded with `QueryResult.load`, so the offline runs cover the
+translation in both directions. It drops the null cursors the SDK sends on a first page, which the
+API reference does not mention.
 
 The `cdf` tests are skipped unless `USE_REAL_CDF` is enabled. They expect the sample graph to exist
 in the project: the `Pump` and `Valve` containers and `v1` views in the `equipment` space, the nodes
 and `types/flows-to` edges from `adapters/sample_graph.py`, and no other instances with data in
-those containers.
-Nothing here writes to CDF; loading that data is a separate step.
-
-```powershell
-uv run pytest -m "not cdf"
-uv run --env-file .env pytest -m cdf
-```
-
-## Explain API
-
-`POST /explain` takes the same JSON body as `POST /models/instances/query` and returns, without
-calling CDF:
-
-- `valid` and `issues`: the result of the local validation rules
-- `industrialModel`: Python code that builds the same query with `industrial-model`, the notes on
-  what differs from the raw query (renamed result set, inlined parameters, the added `hasData`),
-  or the JSON paths the library cannot express
-- `blocks`: a plain-English description of every result set, selection, parameter and cursor
-
-A body that does not parse as a query is rejected with 422.
-
-```powershell
-uv run uvicorn cognite_query_lab.api.app:app --reload
-```
-
-Swagger UI is served at `http://127.0.0.1:8000/docs`, with three request examples: a single-view
-query, the pump and valve traversal from the documentation, and a query with issues.
-
-The generated code is not a template. It is written from the `Statement` that the
-`industrial-model` adapter builds, and a test runs it and compares the resulting statement with
-the adapter's.
-
-The descriptions only say what the documentation states. The direction of a direct relation
-traversal is reported as `inwards` or `outwards`, because the documentation explains it with images
-only.
+those containers. Nothing here writes to CDF; loading that data is a separate step.
 
 ## Configuration
 
-Everything runs against the in-memory adapter by default. `composition.build_query_port` switches
-to the `cognite-sdk` adapter when `USE_REAL_CDF` is `true`, `1` or `yes`, and fails fast when a
-setting is missing.
+Everything runs offline by default. `composition.build_query_port` switches to the `cognite-sdk`
+adapter when `USE_REAL_CDF` is `true`, `1` or `yes`, and fails fast when a setting is missing.
 
 | Variable | Used for |
 |---|---|
@@ -207,8 +168,31 @@ setting is missing.
 Copy `.env.example` to `.env` and pass it explicitly; `.env` is never committed:
 
 ```powershell
-uv run --env-file .env pytest
+uv run --env-file .env pytest -m cdf
 ```
+
+## Checks
+
+```powershell
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+uv run pytest -m "not cdf"
+```
+
+`.github/workflows/ci.yml` runs the same steps on every push to `main` and every pull request,
+after `uv sync --locked`. Actions are pinned by commit SHA.
+
+## Known gaps
+
+- The API reference does not state the key format of the second level of `properties`;
+  `cognite-sdk` parses `"Pump/v1"`, which is the format used here.
+- Whether `nextCursor` covers result sets that are not selected is not stated.
+- The meaning of `inwards` and `outwards` for direct relations is only shown with images in the
+  documentation, so explanations name the direction without interpreting it.
+- `circular-reference` is inferred, not a documented rule.
+- Not validated yet: the `limitEach` range, at most 5 sort items, at most 50 entries in `with` and
+  `select`.
 
 ## References
 
