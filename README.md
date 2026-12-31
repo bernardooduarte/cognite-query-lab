@@ -2,6 +2,7 @@
 
 A study lab for the Cognite Data Modeling query endpoint (`POST /models/instances/query`).
 I use it to learn how a query is structured and which rules apply, without needing a CDF project.
+It is a personal study project; the sample data is made up.
 
 The same query is followed through three layers:
 
@@ -64,6 +65,52 @@ calling CDF:
   differs from the raw query (renamed result set, inlined parameters, the added `hasData`), or the
   JSON paths the library cannot express
 - `blocks`: a plain-English description of every result set, selection, parameter and cursor
+
+For example, this request asks for the manufacturer of up to 10 pumps:
+
+```json
+{
+  "with": {
+    "pumps": {
+      "nodes": {"filter": {"hasData": [{"type": "view", "space": "equipment", "externalId": "Pump", "version": "v1"}]}},
+      "limit": 10
+    }
+  },
+  "select": {
+    "pumps": {
+      "sources": [{
+        "source": {"type": "view", "space": "equipment", "externalId": "Pump", "version": "v1"},
+        "properties": ["manufacturer"]
+      }]
+    }
+  }
+}
+```
+
+The response is valid, has no issues, and includes the equivalent `industrial-model` code:
+
+```python
+statement = (
+    select(Pump)
+    .limit(10)
+)
+result = engine.query(statement)
+```
+
+and a description of each block:
+
+> Node result set over all nodes. Keeps nodes where has data in view equipment:Pump/v1. Returns at most 10 nodes.
+
+With `"limit": 20000`, the query is reported as invalid:
+
+```json
+{
+  "severity": "error",
+  "rule": "limit-out-of-range",
+  "path": ["with", "pumps", "limit"],
+  "message": "limit must be between 1 and 10000, got 20000"
+}
+```
 
 A body that does not parse as a query is rejected with 422. Swagger UI has three request examples:
 a single-view query, the pump and valve traversal from the documentation, and a query with issues.
