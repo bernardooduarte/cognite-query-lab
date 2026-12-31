@@ -90,10 +90,7 @@ For example, this request asks for the manufacturer of up to 10 pumps:
 The response is valid, has no issues, and includes the equivalent `industrial-model` code:
 
 ```python
-statement = (
-    select(Pump)
-    .limit(10)
-)
+statement = select(Pump).limit(10)
 result = engine.query(statement)
 ```
 
